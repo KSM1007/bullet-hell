@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>탄막피하기 게임</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: 'Arial', sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      color: white;
+    }
+    #container {
+      text-align: center;
+      max-width: 900px;
+      width: 100%;
+      padding: 20px;
+    }
+    #login-screen, #difficulty-screen, #game-screen, #result-screen {
+      background: rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(10px);
+      padding: 40px;
+      border-radius: 20px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+    h1 {
+      font-size: 3em;
+      margin-bottom: 30px;
+      text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+    }
+    h2 {
+      font-size: 2em;
+      margin-bottom: 20px;
+    }
+    input {
+      width: 100%;
+      max-width: 300px;
+      padding: 15px;
+      margin: 10px 0;
+      border: none;
+      border-radius: 10px;
+      font-size: 1em;
+      background: rgba(255, 255, 255, 0.9);
+    }
+    button {
+      padding: 15px 40px;
+      margin: 10px;
+      font-size: 1.1em;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      background: #4CAF50;
+      color: white;
+      transition: all 0.3s;
+      font-weight: bold;
+    }
+    button:hover {
+      background: #45a049;
+      transform: translateY(-2px);
+      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+    }
+    .difficulty-btn {
+      display: block;
+      width: 200px;
+      margin: 15px auto;
+    }
+    .easy { background: #4CAF50; }
+    .normal { background: #FF9800; }
+    .hard { background: #f44336; }
+    #gameCanvas {
+      background: #1a1a2e;
+      border-radius: 10px;
+      box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+      margin: 20px auto;
+      display: block;
+    }
+    #score, #timer {
+      font-size: 1.5em;
+      margin: 10px;
+      font-weight: bold;
+    }
+    .hidden {
+      display: none;
+    }
+    #leaderboard {
+      margin-top: 30px;
+      text-align: left;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    .leaderboard-item {
+      background: rgba(255, 255, 255, 0.1);
+      padding: 10px 15px;
+      margin: 5px 0;
+      border-radius: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .rank {
+      font-weight: bold;
+      color: #FFD700;
+    }
+    #user-info {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: rgba(255, 255, 255, 0.1);
+      padding: 10px 20px;
+      border-radius: 10px;
+    }
+    .error {
+      color: #ff6b6b;
+      margin: 10px 0;
+    }
+    .welcome-text {
+      font-size: 1.2em;
+      margin-bottom: 20px;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div id="user-info" class="hidden"></div>
+  <div id="container">
+    <!-- 이름 입력 화면 -->
+    <div id="login-screen">
+      <h1>🎮 탄막피하기</h1>
+      <p class="welcome-text">게임을 시작하려면 이름을 입력하세요</p>
+      <input type="text" id="username" placeholder="이름 입력" maxlength="20">
+      <div id="login-error" class="error"></div>
+      <div>
+        <button onclick="startWithName()">게임 시작</button>
+      </div>
+    </div>
+
+    <!-- 난이도 선택 화면 -->
+    <div id="difficulty-screen" class="hidden">
+      <h1>난이도 선택</h1>
+      <button class="difficulty-btn easy" onclick="startGame('easy')">🟢 Easy</button>
+      <button class="difficulty-btn normal" onclick="startGame('normal')">🟡 Normal</button>
+      <button class="difficulty-btn hard" onclick="startGame('hard')">🔴 Hard</button>
+      <button onclick="resetGame()">처음으로</button>
+    </div>
+
+    <!-- 게임 화면 -->
+    <div id="game-screen" class="hidden">
+      <div id="score">점수: 0</div>
+      <div id="timer">시간: 0초</div>
+      <canvas id="gameCanvas" width="800" height="600"></canvas>
+      <button onclick="quitGame()">게임 종료</button>
+    </div>
+
+    <!-- 결과 화면 -->
+    <div id="result-screen" class="hidden">
+      <h1>게임 종료!</h1>
+      <h2 id="final-score"></h2>
+      <h2 id="final-time"></h2>
+      <div id="leaderboard"></div>
+      <button onclick="showDifficultyScreen()">다시 하기</button>
+      <button onclick="resetGame()">처음으로</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+    import { getDatabase, ref, set, get, query, orderByChild, limitToLast } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDxWgD-r-xqwt35kj8LbVIyhWt_lHcvzhQ",
+      authDomain: "bullet-hell-f0cf8.firebaseapp.com",
+      databaseURL: "https://bullet-hell-f0cf8-default-rtdb.firebaseio.com",
+      projectId: "bullet-hell-f0cf8",
+      storageBucket: "bullet-hell-f0cf8.firebasestorage.app",
+      messagingSenderId: "7743880638",
+      appId: "1:7743880638:web:a85d40c8088f5c5c1ecdef",
+      measurementId: "G-CX438LQ0LX"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getDatabase(app);
+
+    let currentUser = null;
+    let userName = '';
+    let gameState = null;
+
+    // 전역 함수들
+    window.startWithName = async function() {
+      const nameInput = document.getElementById('username').value.trim();
+      const errorDiv = document.getElementById('login-error');
+      
+      if (!nameInput) {
+        errorDiv.textContent = '이름을 입력해주세요!';
+        return;
+      }
+      
+      if (nameInput.length < 2) {
+        errorDiv.textContent = '이름은 2글자 이상 입력해주세요!';
+        return;
+      }
+      
+      userName = nameInput;
+      errorDiv.textContent = '';
+      
+      try {
+        // Firebase 익명 로그인
+        await signInAnonymously(auth);
+      } catch (error) {
+        errorDiv.textContent = '로그인 실패: ' + error.message;
+      }
+    };
+
+    // 인증 상태 확인
+    onAuthStateChanged(auth, (user) => {
+      if (user && userName) {
+        currentUser = user;
+        document.getElementById('user-info').textContent = `👤 ${userName}`;
+        document.getElementById('user-info').classList.remove('hidden');
+        showDifficultyScreen();
+      }
+    });
+
+    window.resetGame = function() {
+      userName = '';
+      currentUser = null;
+      document.getElementById('user-info').classList.add('hidden');
+      document.getElementById('username').value = '';
+      showLoginScreen();
+    };
+
+    window.startGame = function(difficulty) {
+      showGameScreen();
+      initGame(difficulty);
+    };
+
+    window.quitGame = function() {
+      if (gameState) {
+        gameState.running = false;
+      }
+      showDifficultyScreen();
+    };
+
+    window.showDifficultyScreen = function() {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('difficulty-screen').classList.remove('hidden');
+      document.getElementById('game-screen').classList.add('hidden');
+      document.getElementById('result-screen').classList.add('hidden');
+    };
+
+    function showLoginScreen() {
+      document.getElementById('login-screen').classList.remove('hidden');
+      document.getElementById('difficulty-screen').classList.add('hidden');
+      document.getElementById('game-screen').classList.add('hidden');
+      document.getElementById('result-screen').classList.add('hidden');
+    }
+
+    function showGameScreen() {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('difficulty-screen').classList.add('hidden');
+      document.getElementById('game-screen').classList.remove('hidden');
+      document.getElementById('result-screen').classList.add('hidden');
+    }
+
+    function showResultScreen() {
+      document.getElementById('login-screen').classList.add('hidden');
+      document.getElementById('difficulty-screen').classList.add('hidden');
+      document.getElementById('game-screen').classList.add('hidden');
+      document.getElementById('result-screen').classList.remove('hidden');
+    }
+
+    // 게임 로직
+    function initGame(difficulty) {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      
+      const difficultySettings = {
+        easy: { bulletSpeed: 2, bulletSpawnRate: 50, bulletSize: 8 },
+        normal: { bulletSpeed: 3, bulletSpawnRate: 35, bulletSize: 6 },
+        hard: { bulletSpeed: 4, bulletSpawnRate: 20, bulletSize: 5 }
+      };
+      
+      const settings = difficultySettings[difficulty];
+      
+      gameState = {
+        player: {
+          x: canvas.width / 2,
+          y: canvas.height / 2,
+          size: 15,
+          speed: 5
+        },
+        bullets: [],
+        score: 0,
+        time: 0,
+        running: true,
+        difficulty: difficulty,
+        keys: {},
+        lastBulletSpawn: 0
+      };
+
+      // 키보드 이벤트
+      const keyDownHandler = (e) => {
+        if (gameState) gameState.keys[e.key.toLowerCase()] = true;
+      };
+      const keyUpHandler = (e) => {
+        if (gameState) gameState.keys[e.key.toLowerCase()] = false;
+      };
+
+      document.addEventListener('keydown', keyDownHandler);
+      document.addEventListener('keyup', keyUpHandler);
+
+      let lastTime = Date.now();
+      let frameCount = 0;
+
+      function gameLoop() {
+        if (!gameState.running) {
+          document.removeEventListener('keydown', keyDownHandler);
+          document.removeEventListener('keyup', keyUpHandler);
+          return;
+        }
+
+        const now = Date.now();
+        const deltaTime = now - lastTime;
+        lastTime = now;
+
+        frameCount++;
+        
+        // 1초마다 시간 증가
+        if (frameCount % 60 === 0) {
+          gameState.time++;
+          gameState.score += 10;
+          document.getElementById('timer').textContent = `시간: ${gameState.time}초`;
+        }
+
+        // 플레이어 이동
+        if (gameState.keys['w'] && gameState.player.y > gameState.player.size) {
+          gameState.player.y -= gameState.player.speed;
+        }
+        if (gameState.keys['s'] && gameState.player.y < canvas.height - gameState.player.size) {
+          gameState.player.y += gameState.player.speed;
+        }
+        if (gameState.keys['a'] && gameState.player.x > gameState.player.size) {
+          gameState.player.x -= gameState.player.speed;
+        }
+        if (gameState.keys['d'] && gameState.player.x < canvas.width - gameState.player.size) {
+          gameState.player.x += gameState.player.speed;
+        }
+
+        // 탄막 생성
+        if (frameCount % settings.bulletSpawnRate === 0) {
+          const side = Math.floor(Math.random() * 4);
+          let x, y, vx, vy;
+          
+          switch(side) {
+            case 0: // 위
+              x = Math.random() * canvas.width;
+              y = 0;
+              break;
+            case 1: // 오른쪽
+              x = canvas.width;
+              y = Math.random() * canvas.height;
+              break;
+            case 2: // 아래
+              x = Math.random() * canvas.width;
+              y = canvas.height;
+              break;
+            case 3: // 왼쪽
+              x = 0;
+              y = Math.random() * canvas.height;
+              break;
+          }
+          
+          const angle = Math.atan2(gameState.player.y - y, gameState.player.x - x);
+          vx = Math.cos(angle) * settings.bulletSpeed;
+          vy = Math.sin(angle) * settings.bulletSpeed;
+          
+          gameState.bullets.push({ x, y, vx, vy, size: settings.bulletSize });
+        }
+
+        // 탄막 이동
+        gameState.bullets.forEach(bullet => {
+          bullet.x += bullet.vx;
+          bullet.y += bullet.vy;
+        });
+
+        // 화면 밖 탄막 제거
+        gameState.bullets = gameState.bullets.filter(bullet => 
+          bullet.x > -50 && bullet.x < canvas.width + 50 &&
+          bullet.y > -50 && bullet.y < canvas.height + 50
+        );
+
+        // 충돌 검사
+        for (let bullet of gameState.bullets) {
+          const dx = gameState.player.x - bullet.x;
+          const dy = gameState.player.y - bullet.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+          
+          if (distance < gameState.player.size + bullet.size) {
+            gameState.running = false;
+            endGame();
+            return;
+          }
+        }
+
+        // 그리기
+        ctx.fillStyle = '#1a1a2e';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 플레이어 그리기
+        ctx.fillStyle = '#4CAF50';
+        ctx.beginPath();
+        ctx.arc(gameState.player.x, gameState.player.y, gameState.player.size, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 탄막 그리기
+        ctx.fillStyle = '#ff6b6b';
+        gameState.bullets.forEach(bullet => {
+          ctx.beginPath();
+          ctx.arc(bullet.x, bullet.y, bullet.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // 점수 표시
+        document.getElementById('score').textContent = `점수: ${gameState.score}`;
+
+        requestAnimationFrame(gameLoop);
+      }
+
+      gameLoop();
+    }
+
+    async function endGame() {
+      const score = gameState.score;
+      const time = gameState.time;
+      const difficulty = gameState.difficulty;
+
+      document.getElementById('final-score').textContent = `최종 점수: ${score}`;
+      document.getElementById('final-time').textContent = `생존 시간: ${time}초`;
+
+      // Firebase에 점수 저장
+      try {
+        const timestamp = Date.now();
+        const scoreRef = ref(db, `scores/${difficulty}/${currentUser.uid}_${timestamp}`);
+        
+        await set(scoreRef, {
+          userId: currentUser.uid,
+          name: userName,
+          score: score,
+          time: time,
+          difficulty: difficulty,
+          timestamp: timestamp
+        });
+
+        // 리더보드 불러오기
+        await loadLeaderboard(difficulty);
+      } catch (error) {
+        console.error('점수 저장 실패:', error);
+      }
+
+      showResultScreen();
+    }
+
+    async function loadLeaderboard(difficulty) {
+      try {
+        const scoresRef = ref(db, `scores/${difficulty}`);
+        const scoresQuery = query(scoresRef, orderByChild('score'), limitToLast(10));
+        const snapshot = await get(scoresQuery);
+        
+        const leaderboardDiv = document.getElementById('leaderboard');
+        leaderboardDiv.innerHTML = '<h3>🏆 리더보드 (Top 10)</h3>';
+        
+        if (snapshot.exists()) {
+          const scores = [];
+          snapshot.forEach(childSnapshot => {
+            scores.push(childSnapshot.val());
+          });
+          
+          scores.reverse().forEach((data, index) => {
+            const item = document.createElement('div');
+            item.className = 'leaderboard-item';
+            item.innerHTML = `
+              <span class="rank">#${index + 1}</span>
+              <span>${data.name}</span>
+              <span>${data.score}점 (${data.time}초)</span>
+            `;
+            leaderboardDiv.appendChild(item);
+          });
+        } else {
+          leaderboardDiv.innerHTML += '<p>아직 기록이 없습니다.</p>';
+        }
+      } catch (error) {
+        console.error('리더보드 로드 실패:', error);
+      }
+    }
+  </script>
+</body>
+</html>
